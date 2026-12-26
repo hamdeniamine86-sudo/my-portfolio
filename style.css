@@ -541,6 +541,17 @@ h2 { font-size: clamp(1.7rem, 3.2vw, 2.4rem); line-height: 1.2; letter-spacing: 
 .review-grid { display: grid; grid-template-columns: 0.85fr 1.15fr; gap: 4rem; align-items: start; }
 .review-grid .section-head { margin-bottom: 0; }
 .review-intro { margin-top: 1rem; color: var(--muted); font-size: 1.05rem; }
+.review-results { margin-top: 3rem; }
+.review-results h3 { margin-bottom: 1rem; font-size: 1.35rem; }
+.review-list-note { margin-bottom: 1rem; color: var(--muted); }
+.review-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 1rem; }
+.review-card { min-width: 0; padding: 1.4rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+.review-card-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; }
+.review-card h4 { font-size: 1rem; }
+.review-card-rating { color: #ffc857; letter-spacing: 0.08em; }
+.review-card-text { margin-top: 0.8rem; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.review-card-date { display: block; margin-top: 1rem; color: var(--muted); font-size: 0.8rem; }
+.review-form button:disabled { cursor: wait; opacity: 0.7; }
 .rating-field { min-width: 0; margin: 0; padding: 0; border: 0; }
 .rating-field legend { margin-bottom: 0.4rem; font-size: 0.9rem; font-weight: 500; }
 .rating-options { display: flex; gap: 0.35rem; }

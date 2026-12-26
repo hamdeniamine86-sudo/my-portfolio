@@ -13,6 +13,9 @@ const PROFILE = {
   whatsapp: "+21699441765"                    // e.g. "https://wa.me/216XXXXXXXX"
 };
 
+const SUPABASE_URL = ""; // Add your Supabase project URL.
+const SUPABASE_ANON_KEY = ""; // Add your Supabase publishable/anon key.
+
 /* ---------- Fill in the profile ---------- */
 function initials(name) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -277,9 +280,11 @@ form.addEventListener("submit", e => {
 
 form.addEventListener("input", e => e.target.classList.remove("invalid"));
 
-/* ---------- Client review form (opens the visitor's email app) ---------- */
+/* ---------- Shared client reviews (Supabase) ---------- */
 const reviewForm = document.getElementById("review-form");
 const reviewNote = document.getElementById("review-note");
+const reviewList = document.getElementById("review-list");
+const reviewListNote = document.getElementById("review-list-note");
 const ratingChoices = [...reviewForm.querySelectorAll("[data-rating-choice]")];
 
 reviewForm.querySelectorAll('input[name="rating"]').forEach(input => {
@@ -290,24 +295,127 @@ reviewForm.querySelectorAll('input[name="rating"]').forEach(input => {
   });
 });
 
-reviewForm.addEventListener("submit", e => {
+function reviewsAreConfigured() {
+  return Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+}
+
+function setReviewNote(message, state) {
+  reviewNote.className = "form-note" + (state ? " " + state : "");
+  reviewNote.textContent = message;
+}
+
+function makeReviewCard(review) {
+  const card = document.createElement("article");
+  card.className = "review-card";
+
+  const heading = document.createElement("div");
+  heading.className = "review-card-heading";
+
+  const name = document.createElement("h4");
+  name.textContent = review.name;
+
+  const stars = document.createElement("p");
+  stars.className = "review-card-rating";
+  stars.textContent = "★".repeat(review.rating) + "☆".repeat(5 - review.rating);
+  stars.setAttribute("role", "img");
+  stars.setAttribute("aria-label", review.rating + " out of 5 stars");
+
+  const text = document.createElement("p");
+  text.className = "review-card-text";
+  text.textContent = review.review;
+
+  const date = document.createElement("time");
+  date.className = "review-card-date";
+  date.dateTime = review.created_at;
+  const createdAt = new Date(review.created_at);
+  date.textContent = Number.isNaN(createdAt.getTime())
+    ? ""
+    : createdAt.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+
+  heading.append(name, stars);
+  card.append(heading, text, date);
+  return card;
+}
+
+async function loadReviews() {
+  if (!reviewsAreConfigured()) {
+    reviewListNote.textContent = "Client reviews are temporarily unavailable.";
+    return;
+  }
+
+  try {
+    const response = await fetch(
+      SUPABASE_URL.replace(/\/$/, "") +
+      "/rest/v1/reviews?select=id,name,rating,review,created_at&status=eq.approved&order=created_at.desc&limit=50",
+      {
+        headers: {
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: "Bearer " + SUPABASE_ANON_KEY
+        }
+      }
+    );
+
+    if (!response.ok) throw new Error("Supabase returned HTTP " + response.status);
+
+    const reviews = await response.json();
+    reviewList.replaceChildren(...reviews.map(makeReviewCard));
+    reviewListNote.textContent = reviews.length === 50
+      ? "Showing the 50 latest client reviews."
+      : reviews.length
+        ? reviews.length + (reviews.length === 1 ? " client review" : " client reviews")
+        : "No published reviews yet. Be the first to share your experience.";
+  } catch (error) {
+    console.error("Could not load client reviews.", error);
+    reviewListNote.textContent = "Could not load client reviews right now. Please try again later.";
+  }
+}
+
+reviewForm.addEventListener("submit", async e => {
   e.preventDefault();
 
   if (!reviewForm.reportValidity()) return;
 
-  const data = new FormData(reviewForm);
-  const subject = encodeURIComponent("Portfolio review from " + data.get("name"));
-  const body = encodeURIComponent(
-    "Name: " + data.get("name") +
-    "\nRating: " + data.get("rating") + (data.get("rating") === "1" ? " star" : " stars") +
-    "\n\nReview:\n" + data.get("review")
-  );
+  if (!reviewsAreConfigured()) {
+    setReviewNote("Reviews are not connected yet. Please try again later.", "error");
+    return;
+  }
 
-  window.location.href = "mailto:" + PROFILE.email + "?subject=" + subject + "&body=" + body;
-  reviewNote.className = "form-note ok";
-  reviewNote.textContent = "Opening your email app with your review...";
-  reviewForm.reset();
+  const data = new FormData(reviewForm);
+  const submitButton = reviewForm.querySelector('button[type="submit"]');
+  submitButton.disabled = true;
+  setReviewNote("Sending your review...", "");
+
+  try {
+    const response = await fetch(SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/reviews", {
+      method: "POST",
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: "Bearer " + SUPABASE_ANON_KEY,
+        "Content-Type": "application/json",
+        Prefer: "return=minimal"
+      },
+      body: JSON.stringify({
+        name: data.get("name").trim(),
+        rating: Number(data.get("rating")),
+        review: data.get("review").trim(),
+        status: "pending"
+      })
+    });
+
+    if (!response.ok) throw new Error("Supabase returned HTTP " + response.status);
+
+    reviewForm.reset();
+    ratingChoices.forEach(choice => choice.classList.remove("is-selected"));
+    setReviewNote("Thank you! Your review was sent and will appear after approval.", "ok");
+  } catch (error) {
+    console.error("Could not submit client review.", error);
+    setReviewNote("We couldn't send your review. Please try again later.", "error");
+  } finally {
+    submitButton.disabled = false;
+  }
 });
+
+loadReviews();
 
 /* ---------- Contact method tabs ---------- */
 const contactTabs = [...document.querySelectorAll("[data-contact-tab]")];

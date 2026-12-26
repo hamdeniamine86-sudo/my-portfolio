@@ -245,7 +245,7 @@
 
         <form class="form review-form reveal" id="review-form">
           <label>Your name
-            <input type="text" name="name" autocomplete="name" placeholder="Your name" required>
+            <input type="text" name="name" autocomplete="name" maxlength="80" placeholder="Your name" required>
           </label>
           <fieldset class="rating-field">
             <legend>Your rating</legend>
@@ -273,11 +273,16 @@
             </div>
           </fieldset>
           <label>Your review
-            <textarea name="review" rows="5" placeholder="Tell me about your experience..." required></textarea>
+            <textarea name="review" rows="5" maxlength="2000" placeholder="Tell me about your experience..." required></textarea>
           </label>
-          <button type="submit" class="btn">Send your review</button>
-          <p class="form-note" id="review-note" role="status">Your email app will open with your review ready to send.</p>
+          <button type="submit" class="btn">Submit for approval</button>
+          <p class="form-note" id="review-note" role="status" aria-live="polite"></p>
         </form>
+      </div>
+      <div class="container review-results">
+        <h3>What clients say</h3>
+        <p class="review-list-note" id="review-list-note" role="status" aria-live="polite">Loading client reviews...</p>
+        <div class="review-list" id="review-list" aria-live="polite"></div>
       </div>
     </section>
 
