@@ -14,7 +14,7 @@ const PROFILE = {
 };
 
 const SUPABASE_URL = ""; // Add your Supabase project URL.
-const SUPABASE_ANON_KEY = ""; // Add your Supabase publishable/anon key.
+const SUPABASE_ANON_KEY = ""; // Add the public anon/publishable key only; never use a service-role key.
 
 /* ---------- Fill in the profile ---------- */
 function initials(name) {
@@ -49,7 +49,15 @@ if (PROFILE.name !== "Your Name") {
 const photo = document.querySelector(".photo-frame img");
 if (photo) {
   const frame = photo.closest(".photo-frame");
-  const markMissing = () => frame.classList.add("no-photo");
+  const markMissing = () => {
+    frame.classList.add("no-photo");
+    const fallback = frame.querySelector(".photo-fallback");
+    if (fallback) {
+      fallback.removeAttribute("aria-hidden");
+      fallback.setAttribute("role", "img");
+      fallback.setAttribute("aria-label", PROFILE.name + " initials");
+    }
+  };
   photo.addEventListener("error", markMissing);
   if (photo.complete && photo.naturalWidth === 0) markMissing();
 }
@@ -181,8 +189,18 @@ function setMenu(open) {
 }
 
 toggle.addEventListener("click", () => setMenu(!menu.classList.contains("open")));
-menu.querySelectorAll("a").forEach(link => link.addEventListener("click", () => setMenu(false)));
-document.addEventListener("keydown", e => { if (e.key === "Escape") setMenu(false); });
+menu.querySelectorAll("a").forEach(link => link.addEventListener("click", () => {
+  setMenu(false);
+  if (window.matchMedia("(max-width: 860px)").matches) {
+    window.setTimeout(() => toggle.focus(), 0);
+  }
+}));
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && menu.classList.contains("open")) {
+    setMenu(false);
+    toggle.focus();
+  }
+});
 
 /* ---------- Project picker dialog ---------- */
 const projectsDialog = document.getElementById("projects-dialog");
@@ -253,32 +271,42 @@ form.addEventListener("submit", e => {
   e.preventDefault();
 
   const fields = [...form.querySelectorAll("input, textarea")];
-  let valid = true;
+  let firstInvalidField = null;
 
   fields.forEach(field => {
-    const ok = field.value.trim() !== "" && (field.type !== "email" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(field.value));
-    field.classList.toggle("invalid", !ok);
-    if (!ok) valid = false;
+    const value = field.value.trim();
+    const valid = value !== "" && (field.type !== "email" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value));
+    field.classList.toggle("invalid", !valid);
+    field.setAttribute("aria-invalid", String(!valid));
+    if (!valid && !firstInvalidField) firstInvalidField = field;
   });
 
-  if (!valid) {
+  if (firstInvalidField) {
     note.className = "form-note error";
-    note.textContent = "Please fill in all fields with a valid email.";
+    note.textContent = firstInvalidField.type === "email"
+      ? "Enter a valid email address."
+      : "Please fill in your name, email address, and message.";
+    firstInvalidField.focus();
     return;
   }
 
   const data = new FormData(form);
-  const subject = encodeURIComponent("Project inquiry from " + data.get("name"));
-  const body = encodeURIComponent(data.get("message") + "\n\n" + data.get("name") + "\n" + data.get("email"));
+  const name = data.get("name").trim();
+  const email = data.get("email").trim();
+  const message = data.get("message").trim();
+  const subject = encodeURIComponent("Project inquiry from " + name);
+  const body = encodeURIComponent(message + "\n\n" + name + "\n" + email);
 
   window.location.href = "mailto:" + PROFILE.email + "?subject=" + subject + "&body=" + body;
 
-  note.className = "form-note ok";
-  note.textContent = "Opening your email app...";
-  form.reset();
+  note.className = "form-note";
+  note.textContent = "Your email app should open with a draft. Review it and press Send there. If it doesn't open, email " + PROFILE.email + ".";
 });
 
-form.addEventListener("input", e => e.target.classList.remove("invalid"));
+form.addEventListener("input", e => {
+  e.target.classList.remove("invalid");
+  e.target.removeAttribute("aria-invalid");
+});
 
 /* ---------- Shared client reviews (Supabase) ---------- */
 const reviewForm = document.getElementById("review-form");
@@ -296,7 +324,16 @@ reviewForm.querySelectorAll('input[name="rating"]').forEach(input => {
 });
 
 function reviewsAreConfigured() {
-  return Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+  return Boolean(SUPABASE_URL.trim() && SUPABASE_ANON_KEY.trim());
+}
+
+function reviewRequestHeaders(apiKey = SUPABASE_ANON_KEY) {
+  const key = apiKey.trim();
+  const headers = { apikey: key };
+  if (!key.startsWith("sb_publishable_")) {
+    headers.Authorization = "Bearer " + key;
+  }
+  return headers;
 }
 
 function setReviewNote(message, state) {
@@ -337,9 +374,33 @@ function makeReviewCard(review) {
   return card;
 }
 
+function isReview(review) {
+  return review &&
+    typeof review.name === "string" &&
+    Number.isInteger(review.rating) &&
+    review.rating >= 1 &&
+    review.rating <= 5 &&
+    typeof review.review === "string" &&
+    typeof review.created_at === "string" &&
+    !Number.isNaN(new Date(review.created_at).getTime());
+}
+
+function reviewRequestErrorMessage(status) {
+  if (status === 401 || status === 403) {
+    return "Supabase rejected the request. Check the project URL, public anon key, and reviews table permissions.";
+  }
+  if (status === 404) {
+    return "The reviews table was not found. Run supabase-reviews.sql in your Supabase project.";
+  }
+  if (status === 400) {
+    return "Supabase rejected the review data. Check the table setup and try again.";
+  }
+  return "Supabase returned an error (HTTP " + status + "). Please try again later.";
+}
+
 async function loadReviews() {
   if (!reviewsAreConfigured()) {
-    reviewListNote.textContent = "Client reviews are temporarily unavailable.";
+    reviewListNote.textContent = "Reviews are not configured yet. Add your Supabase project URL and public anon key in script.js.";
     return;
   }
 
@@ -348,16 +409,17 @@ async function loadReviews() {
       SUPABASE_URL.replace(/\/$/, "") +
       "/rest/v1/reviews?select=id,name,rating,review,created_at&status=eq.approved&order=created_at.desc&limit=50",
       {
-        headers: {
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: "Bearer " + SUPABASE_ANON_KEY
-        }
+        headers: reviewRequestHeaders(),
+        cache: "no-store"
       }
     );
 
-    if (!response.ok) throw new Error("Supabase returned HTTP " + response.status);
+    if (!response.ok) throw new Error(reviewRequestErrorMessage(response.status));
 
     const reviews = await response.json();
+    if (!Array.isArray(reviews) || !reviews.every(isReview)) {
+      throw new Error("Supabase returned reviews in an unexpected format.");
+    }
     reviewList.replaceChildren(...reviews.map(makeReviewCard));
     reviewListNote.textContent = reviews.length === 50
       ? "Showing the 50 latest client reviews."
@@ -366,7 +428,9 @@ async function loadReviews() {
         : "No published reviews yet. Be the first to share your experience.";
   } catch (error) {
     console.error("Could not load client reviews.", error);
-    reviewListNote.textContent = "Could not load client reviews right now. Please try again later.";
+    reviewListNote.textContent = error instanceof TypeError
+      ? "Could not reach Supabase. Check your connection and project URL, then try again."
+      : error.message || "Could not load client reviews right now. Please try again later.";
   }
 }
 
@@ -375,13 +439,21 @@ reviewForm.addEventListener("submit", async e => {
 
   if (!reviewForm.reportValidity()) return;
 
-  if (!reviewsAreConfigured()) {
-    setReviewNote("Reviews are not connected yet. Please try again later.", "error");
+  const data = new FormData(reviewForm);
+  const name = data.get("name").trim();
+  const reviewText = data.get("review").trim();
+  if (!name || !reviewText) {
+    setReviewNote("Please enter your name and review. Whitespace alone doesn't count.", "error");
     return;
   }
 
-  const data = new FormData(reviewForm);
+  if (!reviewsAreConfigured()) {
+    setReviewNote("Reviews are not configured yet. Add your Supabase project URL and public anon key in script.js.", "error");
+    return;
+  }
+
   const submitButton = reviewForm.querySelector('button[type="submit"]');
+  if (submitButton.disabled) return;
   submitButton.disabled = true;
   setReviewNote("Sending your review...", "");
 
@@ -389,27 +461,27 @@ reviewForm.addEventListener("submit", async e => {
     const response = await fetch(SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/reviews", {
       method: "POST",
       headers: {
-        apikey: SUPABASE_ANON_KEY,
-        Authorization: "Bearer " + SUPABASE_ANON_KEY,
+        ...reviewRequestHeaders(),
         "Content-Type": "application/json",
         Prefer: "return=minimal"
       },
       body: JSON.stringify({
-        name: data.get("name").trim(),
+        name,
         rating: Number(data.get("rating")),
-        review: data.get("review").trim(),
-        status: "pending"
+        review: reviewText
       })
     });
 
-    if (!response.ok) throw new Error("Supabase returned HTTP " + response.status);
+    if (!response.ok) throw new Error(reviewRequestErrorMessage(response.status));
 
     reviewForm.reset();
     ratingChoices.forEach(choice => choice.classList.remove("is-selected"));
     setReviewNote("Thank you! Your review was sent and will appear after approval.", "ok");
   } catch (error) {
     console.error("Could not submit client review.", error);
-    setReviewNote("We couldn't send your review. Please try again later.", "error");
+    setReviewNote(error instanceof TypeError
+      ? "We couldn't reach Supabase. Check your connection and try again."
+      : error.message || "We couldn't send your review. Please try again later.", "error");
   } finally {
     submitButton.disabled = false;
   }
@@ -421,21 +493,41 @@ loadReviews();
 const contactTabs = [...document.querySelectorAll("[data-contact-tab]")];
 const contactPanels = [...document.querySelectorAll("[data-contact-panel]")];
 
-contactTabs.forEach(tab => {
+function activateContactTab(tab) {
+  const method = tab.dataset.contactTab;
+
+  contactTabs.forEach(item => {
+    const active = item === tab;
+    item.classList.toggle("active", active);
+    item.setAttribute("aria-selected", String(active));
+    item.tabIndex = active ? 0 : -1;
+  });
+
+  contactPanels.forEach(panel => {
+    const active = panel.dataset.contactPanel === method;
+    panel.classList.toggle("active", active);
+    panel.hidden = !active;
+  });
+}
+
+activateContactTab(contactTabs.find(tab => tab.getAttribute("aria-selected") === "true") || contactTabs[0]);
+
+contactTabs.forEach((tab, index) => {
   tab.addEventListener("click", () => {
-    const method = tab.dataset.contactTab;
+    activateContactTab(tab);
+  });
 
-    contactTabs.forEach(item => {
-      const active = item === tab;
-      item.classList.toggle("active", active);
-      item.setAttribute("aria-selected", String(active));
-    });
+  tab.addEventListener("keydown", event => {
+    let nextIndex = index;
+    if (event.key === "ArrowRight") nextIndex = (index + 1) % contactTabs.length;
+    else if (event.key === "ArrowLeft") nextIndex = (index - 1 + contactTabs.length) % contactTabs.length;
+    else if (event.key === "Home") nextIndex = 0;
+    else if (event.key === "End") nextIndex = contactTabs.length - 1;
+    else return;
 
-    contactPanels.forEach(panel => {
-      const active = panel.dataset.contactPanel === method;
-      panel.classList.toggle("active", active);
-      panel.hidden = !active;
-    });
+    event.preventDefault();
+    contactTabs[nextIndex].focus();
+    activateContactTab(contactTabs[nextIndex]);
   });
 });
 
@@ -443,8 +535,7 @@ const meetingLink = document.getElementById("schedule-meeting");
 const calendarParams = new URLSearchParams({
   action: "TEMPLATE",
   text: "Project call with Amine Hamdani",
-  details: "Discuss my project with Amine Hamdani. Please add a Google Meet link to this event.",
-  add: PROFILE.email
+  details: "Discuss my project with Amine Hamdani. Please add a Google Meet link to this event."
 });
 meetingLink.href = "https://calendar.google.com/calendar/render?" + calendarParams.toString();
 

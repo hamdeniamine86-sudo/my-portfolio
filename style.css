@@ -536,6 +536,7 @@ h2 { font-size: clamp(1.7rem, 3.2vw, 2.4rem); line-height: 1.2; letter-spacing: 
 .form-note { min-height: 1.4em; font-size: 0.9rem; color: var(--muted); }
 .form-note.error { color: #ff7a7a; }
 .form-note.ok { color: #3ddc84; }
+.contact-form-help { color: var(--muted); font-size: 0.82rem; line-height: 1.5; }
 
 /* Client reviews */
 .review-grid { display: grid; grid-template-columns: 0.85fr 1.15fr; gap: 4rem; align-items: start; }

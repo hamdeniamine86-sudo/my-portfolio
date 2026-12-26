@@ -19,4 +19,6 @@ create policy "Anyone can submit pending reviews"
   on public.reviews for insert to anon
   with check (status = 'pending');
 
-grant select, insert on table public.reviews to anon;
+revoke insert on table public.reviews from anon;
+grant select on table public.reviews to anon;
+grant insert (name, rating, review) on table public.reviews to anon;
