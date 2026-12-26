@@ -13,8 +13,8 @@ const PROFILE = {
   whatsapp: "+21699441765"                    // e.g. "https://wa.me/216XXXXXXXX"
 };
 
-const SUPABASE_URL = ""; // Add your Supabase project URL.
-const SUPABASE_ANON_KEY = ""; // Add the public anon/publishable key only; never use a service-role key.
+const SUPABASE_URL = "https://nxlkionxjhjadchdfpey.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_h3_kpAD1qh0gZzz41606Sw_aJcGLGg9"; // Public key only; never use a secret/service-role key.
 
 /* ---------- Fill in the profile ---------- */
 function initials(name) {
